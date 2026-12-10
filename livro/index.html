@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>A Maya sabe voltar a dormir</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Livro da Maya">
+<meta name="theme-color" content="#0b1030">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="claude:search" content="Livro infantil ilustrado para folhear no tablet, página a página, com efeito de virar a folha. Toque ou deslize para avançar e voltar. Dez páginas em tons de lilás e azul-noite sobre uma menina que aprende a voltar a dormir abraçada ao seu coelhinho rosa. Flip book, e-book de boa noite.">
+<style>
+/* VOICE hushed bedtime: the book is the only thing on screen
+   IDEA a real picture book lying on a dark night table, pages that lift and turn
+   PICTURE the page itself, as large as the screen allows, with a spine shadow
+   COLOUR night navy surround, the book's own lilac and pink
+   TYPE Fredoka for the few controls
+   LAYOUT the book centred and fitted to the screen; controls fade away while reading */
+:root{color-scheme:dark;--bg:#0b1030;--ink:#fbf1e3;--honey:#f2c46d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:radial-gradient(120% 90% at 50% 40%,#1a2156 0%,var(--bg) 70%);color:var(--ink);font:600 16px/1.3 Fredoka,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600&display=swap" rel="stylesheet">
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0;display:grid;place-items:center;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+#holder{position:relative;filter:drop-shadow(0 26px 40px rgba(0,0,0,.5))}
+.page{background:#e9dff0;overflow:hidden}
+.page img{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none;-webkit-user-drag:none}
+.page::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.28) 0,rgba(0,0,0,.06) 2.4%,rgba(255,255,255,.08) 3.6%,transparent 7%)}
+.ui{position:fixed;z-index:10;transition:opacity .6s}
+.idle .ui{opacity:0;pointer-events:none}
+.arrow{top:50%;transform:translateY(-50%);width:56px;height:56px;border-radius:50%;border:0;background:rgba(12,14,48,.55);display:grid;place-items:center;cursor:pointer}
+.arrow svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.arrow:disabled{opacity:.25}
+#prev{left:max(10px,env(safe-area-inset-left))}
+#next{right:max(10px,env(safe-area-inset-right))}
+#bar{left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;background:rgba(12,14,48,.6);border-radius:999px;padding:6px 8px 6px 16px}
+#count{font-variant-numeric:tabular-nums;white-space:nowrap}
+#bar button{border:0;border-radius:999px;background:rgba(255,255,255,.12);color:var(--ink);font:inherit;padding:9px 14px;min-height:40px;cursor:pointer}
+#load{position:fixed;inset:0;display:grid;place-items:center;z-index:20;background:var(--bg);font-size:20px;transition:opacity .5s}
+#load.gone{opacity:0;pointer-events:none}
+</style>
+<div id="load">Abrindo o livro...</div>
+<div id="stage"><div id="holder"></div></div>
+<button class="ui arrow" id="prev" type="button" aria-label="Página anterior"><svg viewBox="0 0 32 32"><path d="M20 6 L10 16 L20 26"/></svg></button>
+<button class="ui arrow" id="next" type="button" aria-label="Próxima página"><svg viewBox="0 0 32 32"><path d="M12 6 L22 16 L12 26"/></svg></button>
+<div class="ui" id="bar"><span id="count">Capa</span><button id="restart" type="button">Início</button><button id="fs" type="button" hidden>Tela cheia</button></div>
+<script src="js/page-flip.js"></script>
+<script>
+{
+const N=10, SRC=Array.from({length:N},(_,i)=>`img/p${String(i).padStart(2,'0')}.jpg`);
+const $=s=>document.getElementById(s);
+const holder=$('holder');
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let pf=null,cur=0;
+
+function ui(){
+  $('prev').disabled=cur===0;$('next').disabled=cur===N-1;
+  $('count').textContent=cur===0?'Capa':`${cur} de ${N-1}`;
+}
+function size(){
+  const st=getComputedStyle($('stage'));
+  const w=innerWidth-parseFloat(st.paddingLeft)-parseFloat(st.paddingRight);
+  const h=innerHeight-parseFloat(st.paddingTop)-parseFloat(st.paddingBottom);
+  const W=Math.floor(Math.min(w,h*1.5));
+  return [W,Math.floor(W/1.5)];
+}
+function build(){
+  const [W,H]=size();
+  if(pf){try{pf.destroy()}catch(e){}pf=null}
+  holder.innerHTML='';
+  const book=document.createElement('div');
+  book.innerHTML=SRC.map((s,i)=>`<div class="page"><img src="${s}" alt="Página ${i}" draggable="false"></div>`).join('');
+  holder.appendChild(book);
+  holder.style.width=W+'px';holder.style.height=H+'px';
+  pf=new St.PageFlip(book,{width:W,height:H,size:'fixed',usePortrait:true,showCover:false,
+    drawShadow:true,maxShadowOpacity:.7,flippingTime:reduce?1:1100,showPageCorners:true,
+    mobileScrollSupport:false,swipeDistance:25,startPage:cur,autoSize:false,clickEventForward:true,useMouseEvents:true});
+  pf.loadFromHTML(book.querySelectorAll('.page'));
+  pf.on('flip',e=>{cur=e.data;ui()});
+  ui();
+}
+
+/* preload, then build */
+let left=N;
+SRC.forEach(s=>{const im=new Image();im.onload=im.onerror=()=>{if(--left===0){build();$('load').classList.add('gone')}};im.src=s});
+setTimeout(()=>{if(!pf){build();$('load').classList.add('gone')}},6000);
+
+$('prev').onclick=()=>pf&&pf.flipPrev('top');
+$('next').onclick=()=>pf&&pf.flipNext('top');
+$('restart').onclick=()=>{if(pf){pf.turnToPage(0);cur=0;ui()}};
+addEventListener('keydown',e=>{if(!pf)return;if(e.key==='ArrowRight'||e.key===' ')pf.flipNext('top');if(e.key==='ArrowLeft')pf.flipPrev('top')});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const [W]=size();if(Math.abs(W-parseFloat(holder.style.width))>4)build()},250)});
+
+
+/* fullscreen: works in Safari on iPad; hidden when already running as a home-screen app */
+const fsBtn=$('fs'),d=document,root=d.documentElement;
+const canFs=!!(root.requestFullscreen||root.webkitRequestFullscreen);
+const standalone=matchMedia('(display-mode: standalone)').matches||matchMedia('(display-mode: fullscreen)').matches||navigator.standalone;
+if(canFs&&!standalone)fsBtn.hidden=false;
+const isFs=()=>!!(d.fullscreenElement||d.webkitFullscreenElement);
+const fsLabel=()=>{fsBtn.textContent=isFs()?'Sair da tela cheia':'Tela cheia'};
+fsBtn.onclick=()=>{try{
+  if(isFs()){(d.exitFullscreen||d.webkitExitFullscreen).call(d)}
+  else{const r=(root.requestFullscreen||root.webkitRequestFullscreen).call(root);if(r&&r.catch)r.catch(()=>{})}
+}catch(e){}};
+d.addEventListener('fullscreenchange',fsLabel);d.addEventListener('webkitfullscreenchange',fsLabel);
+
+/* controls fade while reading */
+let t;function wake(){document.body.classList.remove('idle');clearTimeout(t);t=setTimeout(()=>document.body.classList.add('idle'),3500)}
+addEventListener('pointerdown',wake,true);addEventListener('pointermove',wake);wake();
+}
+</script>
+</body>
+</html>
