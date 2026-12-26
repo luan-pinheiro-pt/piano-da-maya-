@@ -338,7 +338,7 @@ const EXTRA = ['d', 'e', 'c#', 'd#']; /* shown only for songs that need the wide
 const BLACK = [['C#', 1], ['D#', 2], ['F#', 4], ['G#', 5], ['A#', 6], ['c#', 8], ['d#', 9], ['f#', 11]];
 for (const k in N) if (N[k].black) Object.assign(N[k], { n: 'Tecla preta', c: '#120C2E', e: '★' });
 const BPOS = Object.fromEntries(BLACK);
-const PCKEYS = { a: 'C', s: 'D', d: 'E', f: 'F', g: 'G', h: 'A', j: 'B', k: 'c', l: 'd', ';': 'e', o: 'c#', p: 'd#', w: 'C#', e: 'D#', t: 'F#', y: 'G#', u: 'A#' };
+const PCKEYS = { a: 'C', s: 'D', d: 'E', f: 'F', g: 'G', h: 'A', j: 'B', k: 'c', l: 'd', ';': 'e', "'": 'f', '\\': 'g', o: 'c#', p: 'd#', w: 'C#', e: 'D#', t: 'F#', y: 'G#', u: 'A#' };
 const chip = id => `<span class="chip" style="--c:${N[id].c}"><i></i>${N[id].e} ${N[id].n}${N[id].hi ? ' agudo' : ''}</span>`;
 
 /* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple, "=" six beats */
@@ -402,13 +402,14 @@ function unlock() {
 }
 ['pointerup', 'touchend', 'mouseup', 'click', 'keydown'].forEach(t => window.addEventListener(t, unlock, { capture: true, passive: true }));
 
-function tone(midi, o) {
-  o = o || {};
-  const c = audio(); if (!c) return;
+/* o.hold: the note rings, fading slowly like a real piano, until off() is called on the returned handle */
+function tone(midi, o, H) {
+  o = o || {}; H = H || { up: false, off() { H.up = true; if (H.end) H.end(); } };
+  const c = audio(); if (!c) return H;
   if (c.state !== 'running') {
     try { c.resume().catch(() => {}); } catch (e) {}
-    pending = () => tone(midi, o);
-    return;
+    pending = () => tone(midi, o, H);
+    return H;
   }
   const type = o.type || 'piano', t = c.currentTime + 0.005, f = 440 * Math.pow(2, (midi - 69) / 12);
   const g = c.createGain(); g.connect(master);
@@ -418,6 +419,25 @@ function tone(midi, o) {
     os.connect(og); og.connect(dest); os.start(t); os.stop(t + stop + 0.05);
     return os;
   };
+  if (o.hold) {
+    const dur = 20, vol = 0.5, rel = c.createGain(), lp = c.createBiquadFilter();
+    g.disconnect(); g.connect(rel); rel.connect(master); lp.connect(g); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(Math.min(f * 7, 9000), t);
+    lp.frequency.exponentialRampToValueAtTime(Math.max(f * 3, 900), t + 2);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(vol * 0.5, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(vol * 0.01, t + dur);
+    const os = [voice(f, 'triangle', 1, dur, lp), voice(f * 2, 'sine', 0.35, dur, lp), voice(f * 3, 'sine', 0.1, dur, lp)];
+    H.end = () => {
+      H.end = null; /* very short taps still sound for a moment, then fade softly */
+      const r = Math.max(c.currentTime, t + 0.2);
+      rel.gain.setValueAtTime(1, r); rel.gain.setTargetAtTime(0, r, 0.1);
+      os.forEach(x => { try { x.stop(r + 0.9); } catch (e) {} });
+    };
+    if (H.up) H.end();
+    return H;
+  }
   if (type === 'piano') {
     const dur = o.dur || 1.5, vol = o.vol || 0.5;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass';
@@ -472,8 +492,12 @@ function buildKeys() {
   });
   keysBox.addEventListener('pointerdown', e => {
     const b = e.target.closest('[data-k]'); if (!b) return;
-    e.preventDefault(); press(b.dataset.k, true);
+    e.preventDefault(); press(b.dataset.k, true, 'p' + e.pointerId);
   });
+  ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, e => release('p' + e.pointerId)));
+  window.addEventListener('keyup', e => release('k' + e.code));
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   /* resting fingers: a held touch must never open a menu, start a zoom or drag a link */
   ['contextmenu', 'gesturestart', 'gesturechange', 'dragstart', 'selectstart'].forEach(t =>
     document.addEventListener(t, e => { if (!(t === 'selectstart' && e.target.closest && e.target.closest('.prose'))) e.preventDefault(); }));
@@ -481,15 +505,26 @@ function buildKeys() {
   window.addEventListener('keydown', e => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const id = PCKEYS[e.key.toLowerCase()];
-    if (id && !$('#dock').hidden) press(id, true);
+    if (id && !$('#dock').hidden) press(id, true, 'k' + e.code);
   });
 }
-function press(id, user) {
-  tone(N[id].m);
-  const b = keyEls[id];
-  b.classList.add('down'); setTimeout(() => b.classList.remove('down'), 150);
+/* every finger (or computer key) that is down: which note it holds and its ringing sound */
+const held = new Map();
+const isHeld = id => [...held.values()].some(x => x.id === id);
+function press(id, user, by) {
+  release(by);
+  held.set(by, { id, snd: tone(N[id].m, { hold: true }) });
+  keyEls[id].classList.add('down');
   if (user && act && act.onKey) act.onKey(id);
 }
+function release(by) {
+  const x = held.get(by); if (!x) return;
+  held.delete(by); x.snd.off();
+  if (isHeld(x.id)) return;
+  keyEls[x.id].classList.remove('down');
+  if (act && act.onUp) act.onUp(x.id);
+}
+function releaseAll() { [...held.keys()].forEach(release); }
 function setTargets(ids) {
   for (const k in keyEls) keyEls[k].classList.remove('target');
   (ids || []).forEach(id => keyEls[id].classList.add('target'));
@@ -577,10 +612,11 @@ const ACTS = {
       let t = 0; parse(spec.left).forEach(n => { n.b = t; t += n.d; n.lh = true; notes.push(n); });
       total = Math.max(total, t); notes.sort((a, b) => a.b - b.b || (a.lh ? -1 : 1));
     }
-    /* notes that start on the same beat wait together: press them in any order */
-    let left = [];
-    const group = () => { left = []; for (let j = i; j < notes.length && notes[j].b === notes[i].b; j++) left.push(notes[j].id); };
-    const ask = () => { setTargets(left); setPrompt('Toque ' + left.map(chip).join(' + ')); };
+    /* notes that start on the same beat form a group: the song only moves on when all of them are down at the same time */
+    let grp = [];
+    const down = new Set(); /* keys of this group pressed since it lit up and still held */
+    const group = () => { grp = []; down.clear(); for (let j = i; j < notes.length && notes[j].b === notes[i].b; j++) grp.push(notes[j].id); };
+    const ask = () => { setTargets(grp); setPrompt((grp.length > 1 ? 'Juntas: ' : 'Toque ') + grp.map(chip).join(' + ')); };
     rollEl.hidden = false; dotsEl.hidden = true; $('#dock').classList.add('rolling');
     const wider = notes.some(n => EXTRA2.includes(n.id));
     $('#dock').classList.toggle('wide', wider || notes.some(n => EXTRA.includes(n.id)));
@@ -662,13 +698,13 @@ const ACTS = {
       layout, stop: restart,
       onKey(id) {
         if (mode !== 'wait' || i >= notes.length) return;
-        const k = left.indexOf(id);
-        if (k < 0) { if (!(notes[i].b === pos && notes.some(n => n.b === pos && n.id === id))) nope(keyEls[id]); return; }
-        left.splice(k, 1);
-        if (left.length) { ask(); return; }
+        if (!grp.includes(id)) { nope(keyEls[id]); return; }
+        down.add(id);
+        if (down.size < grp.length) return;
         const b = notes[i].b; while (i < notes.length && notes[i].b === b) i++;
         showWait(); if (i === notes.length) done();
-      }
+      },
+      onUp(id) { down.delete(id); }
     };
     layout(); restart();
   },
@@ -876,7 +912,7 @@ const SONGS = [
   { cat: 'maya', id: 'bailarina', title: 'A bailarina da Maya', sub: '5 notas, só teclas coloridas', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= C~ C~ C~ C~ F~ F~ G~ G~ E~ D~ C~ C~' },
   { cat: 'maya', id: 'bailarina2', title: 'A bailarina com duas mãos', sub: 'Desafio · tum-tá-tá na esquerda, melodia na direita', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= c~ c~ c~ c~ f~ f~ g~ g~ e~ d~ c~ c~', left: 'C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C D# G# C D# G# C D# G# C D# G# D F G# D F G# D F G D F G C E G D F G C E G C~',
     say: 'A mão esquerda faz a bailarina girar: tum, tá, tá! A direita canta a música.',
-    tip: 'Comecem a dois: você faz o tum-tá-tá (blocos com borda branca) e ela a melodia, depois troquem. Quando duas teclas acendem, vale apertar uma de cada vez. Original toca a gravação do vídeo.' },
+    tip: 'Comecem a dois: você faz o tum-tá-tá (blocos com borda branca) e ela a melodia, depois troquem. Quando duas teclas acendem, é preciso apertar as duas juntas. Original toca a gravação do vídeo.' },
   { cat: 'primeiras', id: 'pao', title: 'Pão quentinho', sub: '3 notas, duas vezes', notes: 'E D C- E D C- C. C. C. C. D. D. D. D. E D C- E D C- E D C- C. C. C. C. D. D. D. D. E D C-' },
   { cat: 'primeiras', id: 'carneirinho', title: 'O carneirinho da Maria', sub: '3 notas, depois com o Sol', notes: 'E D C D E E E- D D D- E E E- E D C D E E E E D D E D C-- E D C D E E E- D D D- E G G- E D C D E E E E D D E D C--' },
   { cat: 'primeiras', id: 'chuva', title: 'Chuva, chuvinha', sub: '3 notas, com pulos', notes: 'G- E- G G E- G G E A G G E- G G E E G G E- G- E- G G E-' },
