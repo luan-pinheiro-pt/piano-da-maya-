@@ -154,6 +154,7 @@ kbd{font:800 14px var(--display);background:var(--sky);border-radius:6px;padding
   background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 calc(100% / var(--n) - 1px),rgba(255,255,255,.16) calc(100% / var(--n) - 1px) calc(100% / var(--n)))}
 .roll[hidden],.dots[hidden]{display:none}
 .track{position:absolute;left:0;right:0;bottom:0;height:0;will-change:transform}
+@media(max-width:560px){.cbtn .lb{display:none}}
 .bar{position:absolute;width:calc(100% / var(--n) - 4px);background:var(--c);border-radius:10px;display:flex;align-items:flex-end;justify-content:center;box-shadow:inset 0 4px 0 rgba(255,255,255,.32),inset 0 -4px 0 rgba(0,0,0,.16)}
 .bar.blk{width:calc(64% / var(--n));background:#120C2E;box-shadow:0 0 0 3px var(--sun);z-index:1}
 .bar.blk span{color:var(--sun)}
@@ -331,12 +332,12 @@ const BPOS = Object.fromEntries(BLACK);
 const PCKEYS = { a: 'C', s: 'D', d: 'E', f: 'F', g: 'G', h: 'A', j: 'B', k: 'c', l: 'd', ';': 'e', o: 'c#', p: 'd#', w: 'C#', e: 'D#', t: 'F#', y: 'G#', u: 'A#' };
 const chip = id => `<span class="chip" style="--c:${N[id].c}"><i></i>${N[id].e} ${N[id].n}${N[id].hi ? ' agudo' : ''}</span>`;
 
-/* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple */
+/* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple, "=" six beats */
 function parse(txt) {
   return txt.split(/\s+/).filter(t => t && t !== '|').map(t => {
-    const mm = /^([A-G]#?|[cde]#?)(--|-|~|\+|\.)?$/.exec(t);
+    const mm = /^([A-G]#?|[cde]#?)(--|-|~|\+|\.|=)?$/.exec(t);
     if (!mm || !N[mm[1]]) throw new Error('nota inválida: ' + t);
-    return { id: mm[1], d: { '--': 4, '~': 3, '-': 2, '+': 1.5, '.': 0.5 }[mm[2]] || 1 };
+    return { id: mm[1], d: { '=': 6, '--': 4, '~': 3, '-': 2, '+': 1.5, '.': 0.5 }[mm[2]] || 1 };
   });
 }
 
@@ -354,6 +355,16 @@ function audio() {
     } catch (e) { ctx = null; return null; }
   }
   return ctx;
+}
+/* original recordings, played in sync with the falling notes */
+const recCache = {};
+let recSrc = null;
+function stopRec() { if (recSrc) { try { recSrc.stop(); } catch (e) {} recSrc = null; } }
+async function loadRec(url) {
+  if (recCache[url]) return recCache[url];
+  const r = await fetch(url); if (!r.ok) throw new Error('rec ' + r.status);
+  const data = await r.arrayBuffer(), c = audio(); if (!c) throw new Error('sem som');
+  return recCache[url] = await new Promise((ok, no) => { const q = c.decodeAudioData(data, ok, no); if (q && q.catch) q.catch(no); });
 }
 let silentEl = null;
 function unlock() {
@@ -498,7 +509,7 @@ function renderCount(node, n, total) {
 let act = null, gen = 0, timers = [];
 function later(fn, ms) { const g = gen; timers.push(setTimeout(() => { if (g === gen) fn(); }, ms)); }
 function stopAct() {
-  gen++; timers.forEach(clearTimeout); timers = []; act = null;
+  stopRec(); gen++; timers.forEach(clearTimeout); timers = []; act = null;
   setTargets([]); setDots(null); setPrompt(FREE);
   rollEl.hidden = true; trackEl.replaceChildren(); ctlEl.replaceChildren(); dotsEl.hidden = false;
   $('#dock').classList.remove('rolling', 'wide');
@@ -576,10 +587,11 @@ const ACTS = {
       place(ms || 260);
     };
     const restart = () => {
-      lg++; mode = 'wait'; i = 0; pos = -3; place(0); void trackEl.offsetWidth;
+      stopRec(); lg++; mode = 'wait'; i = 0; pos = -3; place(0); void trackEl.offsetWidth;
       later(() => showWait(750), 40);
     };
     const listen = () => {
+      stopRec();
       const g = ++lg, beat = slow ? 780 : BEAT; mode = 'listen';
       setTargets([]); setPrompt('Escute e veja…');
       const t0 = performance.now() + 3 * beat; let next = 0;
@@ -593,13 +605,42 @@ const ACTS = {
       };
       requestAnimationFrame(frame);
     };
+    /* the original recording: the audio clock drives the bars, so they never drift apart */
+    const record = async () => {
+      stopRec();
+      const g = ++lg, R = spec.rec; mode = 'rec';
+      setTargets([]); setPrompt('Preparando a música…');
+      pos = -6; place(0);
+      let buf;
+      try { buf = await loadRec(R.src); } catch (e) {
+        if (g === lg && myGen === gen) { setPrompt('A gravação não abriu. Tente de novo com internet.'); later(() => { if (g === lg) restart(); }, 2500); }
+        return;
+      }
+      if (g !== lg || myGen !== gen) return;
+      const c = audio(); if (c.state !== 'running') { try { await c.resume(); } catch (e) {} }
+      if (g !== lg || myGen !== gen) return;
+      const s = recSrc = c.createBufferSource(); s.buffer = buf; s.connect(master);
+      const at = c.currentTime + 0.1; s.start(at);
+      setPrompt('Escute e veja…');
+      let next = 0;
+      const frame = () => {
+        if (g !== lg || myGen !== gen) return;
+        const sec = c.currentTime - at; pos = (sec - R.t0) / R.beat; place(0);
+        while (next < notes.length && notes[next].b <= pos) {
+          const n = notes[next++]; flash(n.id, Math.max(160, n.d * R.beat * 700));
+        }
+        if (sec < buf.duration) requestAnimationFrame(frame); else later(restart, 300);
+      };
+      requestAnimationFrame(frame);
+    };
     const bSlow = el('button', { class: 'cbtn', type: 'button', 'aria-label': 'Ouvir devagar', 'aria-pressed': 'false', onclick() { slow = !slow; bSlow.setAttribute('aria-pressed', String(slow)); if (mode === 'listen') listen(); } }, '🐢');
+    if (spec.rec) ctlEl.append(el('button', { class: 'cbtn sun', type: 'button', 'aria-label': 'Tocar a gravação original', onclick: record }, '🩰', el('span', { class: 'lb' }, ' Original')));
     ctlEl.append(
       el('button', { class: 'cbtn sun', type: 'button', onclick: listen }, '▶ Ouvir'),
       bSlow,
       el('button', { class: 'cbtn', type: 'button', 'aria-label': 'Recomeçar', onclick: restart }, '↺'));
     act = {
-      layout,
+      layout, stop: restart,
       onKey(id) {
         if (mode !== 'wait' || i >= notes.length) return;
         if (id === notes[i].id) { i++; showWait(); if (i === notes.length) done(); }
@@ -809,6 +850,7 @@ const LESSONS = [
   ] }
 ];
 const SONGS = [
+  { cat: 'maya', id: 'bailarina', title: 'A bailarina da Maya', sub: '5 notas, só teclas coloridas', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= C~ C~ C~ C~ F~ F~ G~ G~ E~ D~ C~ C~' },
   { cat: 'primeiras', id: 'pao', title: 'Pão quentinho', sub: '3 notas, duas vezes', notes: 'E D C- E D C- C. C. C. C. D. D. D. D. E D C- E D C- E D C- C. C. C. C. D. D. D. D. E D C-' },
   { cat: 'primeiras', id: 'carneirinho', title: 'O carneirinho da Maria', sub: '3 notas, depois com o Sol', notes: 'E D C D E E E- D D D- E E E- E D C D E E E E D D E D C-- E D C D E E E- D D D- E G G- E D C D E E E E D D E D C--' },
   { cat: 'primeiras', id: 'chuva', title: 'Chuva, chuvinha', sub: '3 notas, com pulos', notes: 'G- E- G G E- G G E A G G E- G G E E G G E- G- E- G G E-' },
@@ -833,6 +875,7 @@ const SONGS = [
   { cat: 'natal', id: 'feliznatal', title: 'Desejamos um Feliz Natal', sub: 'A música inteira, com uma tecla preta', notes: 'D G G. A. G. F#. E E E A A. B. A. G. F# D D B B. c. B. A. G E D. D. E A F# G- D G G G F#- F# G F# E D- D B B. c. B. A. G E D. D. E A F# G-' }
 ];
 const CATS = [
+  { id: 'maya', title: 'A música da Maya', c: 'var(--si)', lead: 'A valsa da caixinha de música, do vídeo de aniversário.' },
   { id: 'primeiras', title: 'Primeiras músicas', c: 'var(--do)', lead: 'Só teclas coloridas, da mais fácil para a mais longa.' },
   { id: 'classicas', title: 'Clássicas', c: 'var(--la)', lead: 'Beethoven, Mozart e Tchaikovsky em trechos curtos.' },
   { id: 'natal', title: 'Natal', c: 'var(--fa)', lead: 'Para tocar junto da árvore.' }
@@ -945,8 +988,8 @@ function viewSong(sg) {
   activityView({
     back: { href: '#musicas', label: 'Todas as músicas' }, heading: el('h1', {}, sg.title),
     say: 'Olhe as cores descendo! Quando a cor chegar na tecla, toque.',
-    tip: 'A música espera por ela, sem pressa. Ouvir mostra a música inteira; a tartaruga deixa mais devagar.',
-    act: { t: 'roll', notes: sg.notes }, key: 'm-' + sg.id
+    tip: 'A música espera por ela, sem pressa. Ouvir mostra a música inteira; a tartaruga deixa mais devagar.' + (sg.rec ? ' Original toca a gravação do vídeo com as notas descendo.' : ''),
+    act: { t: 'roll', notes: sg.notes, rec: sg.rec }, key: 'm-' + sg.id
   });
 }
 function viewGames() {
@@ -994,6 +1037,7 @@ function route() {
 buildKeys();
 setPrompt(FREE);
 window.addEventListener('hashchange', route);
+document.addEventListener('visibilitychange', () => { if (document.hidden && recSrc && act && act.stop) act.stop(); });
 route();
 })();
 </script>
