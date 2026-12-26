@@ -133,7 +133,8 @@ kbd{font:800 14px var(--display);background:var(--sky);border-radius:6px;padding
 .wk.hi .em{font-size:clamp(14px,3.8vw,26px)}
 .dock{--n:8}
 .dock.wide{--n:10}
-.dock:not(.wide) .x{display:none}
+.dock.wider{--n:12}
+.dock:not(.wide) .x,.dock:not(.wider) .x2{display:none}
 .bk{position:absolute;top:0;width:calc(64% / var(--n));height:56%;transform:translateX(-50%);z-index:2;border:0;border-radius:0 0 9px 9px;background:#120C2E;box-shadow:inset 0 -9px 0 rgba(255,255,255,.14),0 3px 0 rgba(0,0,0,.35);cursor:pointer;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
 .keys.guiding .wk:not(.target){opacity:.32}
 .keys.guiding .bk:not(.target){background:#3A3263;box-shadow:none}
@@ -154,8 +155,12 @@ kbd{font:800 14px var(--display);background:var(--sky);border-radius:6px;padding
   background:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 calc(100% / var(--n) - 1px),rgba(255,255,255,.16) calc(100% / var(--n) - 1px) calc(100% / var(--n)))}
 .roll[hidden],.dots[hidden]{display:none}
 .track{position:absolute;left:0;right:0;bottom:0;height:0;will-change:transform}
-@media(max-width:560px){.cbtn .lb{display:none}}
+@media(max-width:560px){.cbtn .lb{display:none}.dock.two .prompt .chip{font-size:14px;padding-right:8px;gap:3px}}
+.dock.two .roll::before,.dock.two .roll::after{position:absolute;top:6px;z-index:2;font:800 13px var(--display);color:#fff;background:rgba(18,12,46,.72);border-radius:999px;padding:2px 10px}
+.dock.two .roll::before{content:'✋ Esquerda';left:8px}
+.dock.two .roll::after{content:'Direita 🤚';right:8px}
 .bar{position:absolute;width:calc(100% / var(--n) - 4px);background:var(--c);border-radius:10px;display:flex;align-items:flex-end;justify-content:center;box-shadow:inset 0 4px 0 rgba(255,255,255,.32),inset 0 -4px 0 rgba(0,0,0,.16)}
+.bar.lh{border:3px solid #fff}
 .bar.blk{width:calc(64% / var(--n));background:#120C2E;box-shadow:0 0 0 3px var(--sun);z-index:1}
 .bar.blk span{color:var(--sun)}
 .bar span{font-size:clamp(14px,3.6vw,26px);line-height:1;padding-bottom:4px}
@@ -320,13 +325,17 @@ const N = {
   c: { m: 72, n: 'Dó', c: 'var(--do)', e: '🍭', w: 'doce', hi: true },
   d: { m: 74, n: 'Ré', c: 'var(--re)', e: '👑', w: 'rei', hi: true },
   e: { m: 76, n: 'Mi', c: 'var(--mi)', e: '🌽', w: 'milho', hi: true },
-  'c#': { m: 73, black: true }, 'd#': { m: 75, black: true },
+  f: { m: 77, n: 'Fá', c: 'var(--fa)', e: '🧚', w: 'fada', hi: true },
+  g: { m: 79, n: 'Sol', c: 'var(--sol)', e: '☀️', w: 'sol', hi: true },
+  'f#': { m: 78, black: true }, 'c#': { m: 73, black: true }, 'd#': { m: 75, black: true },
   'C#': { m: 61, black: true }, 'D#': { m: 63, black: true },
   'F#': { m: 66, black: true }, 'G#': { m: 68, black: true }, 'A#': { m: 70, black: true }
 };
-const WHITE = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'c', 'd', 'e'];
+const WHITE = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'c', 'd', 'e', 'f', 'g'];
+const EXTRA2 = ['f', 'g', 'f#']; /* shown only for two-hand songs */
+const xcls = id => EXTRA.includes(id) ? ' x' : EXTRA2.includes(id) ? ' x2' : '';
 const EXTRA = ['d', 'e', 'c#', 'd#']; /* shown only for songs that need the wider keyboard */
-const BLACK = [['C#', 1], ['D#', 2], ['F#', 4], ['G#', 5], ['A#', 6], ['c#', 8], ['d#', 9]];
+const BLACK = [['C#', 1], ['D#', 2], ['F#', 4], ['G#', 5], ['A#', 6], ['c#', 8], ['d#', 9], ['f#', 11]];
 for (const k in N) if (N[k].black) Object.assign(N[k], { n: 'Tecla preta', c: '#120C2E', e: '★' });
 const BPOS = Object.fromEntries(BLACK);
 const PCKEYS = { a: 'C', s: 'D', d: 'E', f: 'F', g: 'G', h: 'A', j: 'B', k: 'c', l: 'd', ';': 'e', o: 'c#', p: 'd#', w: 'C#', e: 'D#', t: 'F#', y: 'G#', u: 'A#' };
@@ -335,7 +344,7 @@ const chip = id => `<span class="chip" style="--c:${N[id].c}"><i></i>${N[id].e} 
 /* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple, "=" six beats */
 function parse(txt) {
   return txt.split(/\s+/).filter(t => t && t !== '|').map(t => {
-    const mm = /^([A-G]#?|[cde]#?)(--|-|~|\+|\.|=)?$/.exec(t);
+    const mm = /^([A-G]#?|[cdefg]#?)(--|-|~|\+|\.|=)?$/.exec(t);
     if (!mm || !N[mm[1]]) throw new Error('nota inválida: ' + t);
     return { id: mm[1], d: { '=': 6, '--': 4, '~': 3, '-': 2, '+': 1.5, '.': 0.5 }[mm[2]] || 1 };
   });
@@ -410,7 +419,7 @@ function tone(midi, o) {
     return os;
   };
   if (type === 'piano') {
-    const dur = o.dur || 1.5, vol = 0.5;
+    const dur = o.dur || 1.5, vol = o.vol || 0.5;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass';
     lp.frequency.setValueAtTime(Math.min(f * 7, 9000), t);
     lp.frequency.exponentialRampToValueAtTime(Math.max(f * 2, 700), t + dur);
@@ -453,12 +462,12 @@ const FREE = 'Toque livre: aperte qualquer tecla';
 function buildKeys() {
   WHITE.forEach(id => {
     const n = N[id];
-    keyEls[id] = el('button', { class: 'wk' + (n.hi ? ' hi' : '') + (EXTRA.includes(id) ? ' x' : ''), type: 'button', 'data-k': id, 'aria-label': n.n + (n.hi ? ' agudo' : ''), style: `--c:${n.c}` },
+    keyEls[id] = el('button', { class: 'wk' + (n.hi ? ' hi' : '') + xcls(id), type: 'button', 'data-k': id, 'aria-label': n.n + (n.hi ? ' agudo' : ''), style: `--c:${n.c}` },
       el('span', { class: 'em', 'aria-hidden': 'true' }, n.e), el('span', { class: 'nm' }, n.n));
     keysBox.append(keyEls[id]);
   });
   BLACK.forEach(([id, pos]) => {
-    keyEls[id] = el('button', { class: 'bk' + (EXTRA.includes(id) ? ' x' : ''), type: 'button', 'data-k': id, 'aria-label': 'Tecla preta', style: `left:calc(${pos} * 100% / var(--n))` });
+    keyEls[id] = el('button', { class: 'bk' + xcls(id), type: 'button', 'data-k': id, 'aria-label': 'Tecla preta', style: `left:calc(${pos} * 100% / var(--n))` });
     keysBox.append(keyEls[id]);
   });
   keysBox.addEventListener('pointerdown', e => {
@@ -512,7 +521,7 @@ function stopAct() {
   stopRec(); gen++; timers.forEach(clearTimeout); timers = []; act = null;
   setTargets([]); setDots(null); setPrompt(FREE);
   rollEl.hidden = true; trackEl.replaceChildren(); ctlEl.replaceChildren(); dotsEl.hidden = false;
-  $('#dock').classList.remove('rolling', 'wide');
+  $('#dock').classList.remove('rolling', 'wide', 'wider', 'two');
 }
 window.addEventListener('resize', () => { if (act && act.layout) act.layout(); });
 function startAct(spec, host, done) {
@@ -564,12 +573,22 @@ const ACTS = {
   roll(spec, host, done) {
     const notes = parse(spec.notes), myGen = gen;
     let total = 0; notes.forEach(n => { n.b = total; total += n.d; });
+    if (spec.left) { /* left hand: its own timeline, merged with the melody by beat */
+      let t = 0; parse(spec.left).forEach(n => { n.b = t; t += n.d; n.lh = true; notes.push(n); });
+      total = Math.max(total, t); notes.sort((a, b) => a.b - b.b || (a.lh ? -1 : 1));
+    }
+    /* notes that start on the same beat wait together: press them in any order */
+    let left = [];
+    const group = () => { left = []; for (let j = i; j < notes.length && notes[j].b === notes[i].b; j++) left.push(notes[j].id); };
+    const ask = () => { setTargets(left); setPrompt('Toque ' + left.map(chip).join(' + ')); };
     rollEl.hidden = false; dotsEl.hidden = true; $('#dock').classList.add('rolling');
-    $('#dock').classList.toggle('wide', notes.some(n => EXTRA.includes(n.id)));
+    const wider = notes.some(n => EXTRA2.includes(n.id));
+    $('#dock').classList.toggle('wide', wider || notes.some(n => EXTRA.includes(n.id)));
+    $('#dock').classList.toggle('wider', wider); $('#dock').classList.toggle('two', !!spec.left);
     let ppb = 1, pos = -3, i = 0, mode = 'wait', lg = 0, slow = false;
     const bars = notes.map(n => {
       const blk = N[n.id].black;
-      const b = el('div', { class: 'bar' + (blk ? ' blk' : ''), style: blk ? `left:calc(${BPOS[n.id] - 0.32} * 100% / var(--n))` : `--c:${N[n.id].c};left:calc(${WHITE.indexOf(n.id)} * 100% / var(--n) + 2px)` }, n.d >= 1 && el('span', {}, N[n.id].e));
+      const b = el('div', { class: 'bar' + (blk ? ' blk' : '') + (n.lh ? ' lh' : ''), style: blk ? `left:calc(${BPOS[n.id] - 0.32} * 100% / var(--n))` : `--c:${N[n.id].c};left:calc(${WHITE.indexOf(n.id)} * 100% / var(--n) + 2px)` }, n.d >= 1 && el('span', {}, N[n.id].e));
       trackEl.append(b); return b;
     });
     const place = ms => {
@@ -582,7 +601,7 @@ const ACTS = {
       place(0);
     };
     const showWait = ms => {
-      if (i < notes.length) { pos = notes[i].b; setTargets([notes[i].id]); setPrompt('Toque ' + chip(notes[i].id)); }
+      if (i < notes.length) { pos = notes[i].b; group(); ask(); }
       else { pos = total; setTargets([]); setPrompt('Conseguiu!'); }
       place(ms || 260);
     };
@@ -599,7 +618,7 @@ const ACTS = {
         if (g !== lg || myGen !== gen) return;
         pos = (now - t0) / beat; place(0);
         while (next < notes.length && notes[next].b <= pos) {
-          const n = notes[next++]; tone(N[n.id].m); flash(n.id, Math.max(160, n.d * beat * 0.7));
+          const n = notes[next++]; tone(N[n.id].m, n.lh ? { vol: 0.24 } : null); flash(n.id, Math.max(160, n.d * beat * 0.7));
         }
         if (pos < total + 0.4) requestAnimationFrame(frame); else later(restart, 300);
       };
@@ -643,8 +662,12 @@ const ACTS = {
       layout, stop: restart,
       onKey(id) {
         if (mode !== 'wait' || i >= notes.length) return;
-        if (id === notes[i].id) { i++; showWait(); if (i === notes.length) done(); }
-        else nope(keyEls[id]);
+        const k = left.indexOf(id);
+        if (k < 0) { if (!(notes[i].b === pos && notes.some(n => n.b === pos && n.id === id))) nope(keyEls[id]); return; }
+        left.splice(k, 1);
+        if (left.length) { ask(); return; }
+        const b = notes[i].b; while (i < notes.length && notes[i].b === b) i++;
+        showWait(); if (i === notes.length) done();
       }
     };
     layout(); restart();
@@ -851,6 +874,9 @@ const LESSONS = [
 ];
 const SONGS = [
   { cat: 'maya', id: 'bailarina', title: 'A bailarina da Maya', sub: '5 notas, só teclas coloridas', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= E~ E~ C~ E~ C- F E- D C= C~ C~ C~ C~ F~ F~ G~ G~ E~ D~ C~ C~' },
+  { cat: 'maya', id: 'bailarina2', title: 'A bailarina com duas mãos', sub: 'Desafio · tum-tá-tá na esquerda, melodia na direita', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= c~ c~ c~ c~ f~ f~ g~ g~ e~ d~ c~ c~', left: 'C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C D# G# C D# G# C D# G# C D# G# D F G# D F G# D F G D F G C E G D F G C E G C~',
+    say: 'A mão esquerda faz a bailarina girar: tum, tá, tá! A direita canta a música.',
+    tip: 'Comecem a dois: você faz o tum-tá-tá (blocos com borda branca) e ela a melodia, depois troquem. Quando duas teclas acendem, vale apertar uma de cada vez. Original toca a gravação do vídeo.' },
   { cat: 'primeiras', id: 'pao', title: 'Pão quentinho', sub: '3 notas, duas vezes', notes: 'E D C- E D C- C. C. C. C. D. D. D. D. E D C- E D C- E D C- C. C. C. C. D. D. D. D. E D C-' },
   { cat: 'primeiras', id: 'carneirinho', title: 'O carneirinho da Maria', sub: '3 notas, depois com o Sol', notes: 'E D C D E E E- D D D- E E E- E D C D E E E E D D E D C-- E D C D E E E- D D D- E G G- E D C D E E E E D D E D C--' },
   { cat: 'primeiras', id: 'chuva', title: 'Chuva, chuvinha', sub: '3 notas, com pulos', notes: 'G- E- G G E- G G E A G G E- G G E E G G E- G- E- G G E-' },
@@ -987,9 +1013,9 @@ function viewSongs() {
 function viewSong(sg) {
   activityView({
     back: { href: '#musicas', label: 'Todas as músicas' }, heading: el('h1', {}, sg.title),
-    say: 'Olhe as cores descendo! Quando a cor chegar na tecla, toque.',
-    tip: 'A música espera por ela, sem pressa. Ouvir mostra a música inteira; a tartaruga deixa mais devagar.' + (sg.rec ? ' Original toca a gravação do vídeo com as notas descendo.' : ''),
-    act: { t: 'roll', notes: sg.notes, rec: sg.rec }, key: 'm-' + sg.id
+    say: sg.say || 'Olhe as cores descendo! Quando a cor chegar na tecla, toque.',
+    tip: sg.tip || 'A música espera por ela, sem pressa. Ouvir mostra a música inteira; a tartaruga deixa mais devagar.' + (sg.rec ? ' Original toca a gravação do vídeo com as notas descendo.' : ''),
+    act: { t: 'roll', notes: sg.notes, left: sg.left, rec: sg.rec }, key: 'm-' + sg.id
   });
 }
 function viewGames() {
