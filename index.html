@@ -341,12 +341,12 @@ const BPOS = Object.fromEntries(BLACK);
 const PCKEYS = { a: 'C', s: 'D', d: 'E', f: 'F', g: 'G', h: 'A', j: 'B', k: 'c', l: 'd', ';': 'e', "'": 'f', '\\': 'g', o: 'c#', p: 'd#', w: 'C#', e: 'D#', t: 'F#', y: 'G#', u: 'A#' };
 const chip = id => `<span class="chip" style="--c:${N[id].c}"><i></i>${N[id].e} ${N[id].n}${N[id].hi ? ' agudo' : ''}</span>`;
 
-/* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple, "=" six beats */
+/* melody text: note letters; length marks: "." half, "+" one and a half, "-" double, "~" triple, "--" quadruple, "=" six beats, "^" three and a half, "t" one note of a triplet over two beats */
 function parse(txt) {
   return txt.split(/\s+/).filter(t => t && t !== '|').map(t => {
-    const mm = /^([A-G]#?|[cdefg]#?)(--|-|~|\+|\.|=)?$/.exec(t);
+    const mm = /^([A-G]#?|[cdefg]#?)(--|-|~|\+|\.|=|t|\^)?$/.exec(t);
     if (!mm || !N[mm[1]]) throw new Error('nota inválida: ' + t);
-    return { id: mm[1], d: { '=': 6, '--': 4, '~': 3, '-': 2, '+': 1.5, '.': 0.5 }[mm[2]] || 1 };
+    return { id: mm[1], d: { t: 2 / 3, '^': 3.5, '=': 6, '--': 4, '~': 3, '-': 2, '+': 1.5, '.': 0.5 }[mm[2]] || 1 };
   });
 }
 
@@ -647,7 +647,7 @@ const ACTS = {
     };
     const listen = () => {
       stopRec();
-      const g = ++lg, beat = slow ? 780 : BEAT; mode = 'listen';
+      const g = ++lg, base = spec.beat || BEAT, beat = slow ? base * 1.66 : base; mode = 'listen';
       setTargets([]); setPrompt('Escute e veja…');
       const t0 = performance.now() + 3 * beat; let next = 0;
       const frame = now => {
@@ -913,6 +913,10 @@ const SONGS = [
   { cat: 'maya', id: 'bailarina2', title: 'A bailarina com duas mãos', sub: 'Desafio · tum-tá-tá na esquerda, melodia na direita', rec: { src: 'bailarina.mp3', t0: 10.33, beat: 0.4285 }, notes: 'e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= e~ e~ c~ e~ c- f e- d c= c~ c~ c~ c~ f~ f~ g~ g~ e~ d~ c~ c~', left: 'C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C E G C D# G# C D# G# C D# G# C D# G# D F G# D F G# D F G D F G C E G D F G C E G C~',
     say: 'A mão esquerda faz a bailarina girar: tum, tá, tá! A direita canta a música.',
     tip: 'Comecem a dois: você faz o tum-tá-tá (blocos com borda branca) e ela a melodia, depois troquem. Quando duas teclas acendem, é preciso apertar as duas juntas. Original toca a gravação do vídeo.' },
+  { cat: 'quebranozes', id: 'flores', title: 'Valsa das Flores', sub: 'O tema das trompas, trecho curto · teclado maior', notes: 'G~ E G c~ c B c d~ A~ F A d~ d c# d e~' },
+  { cat: 'quebranozes', id: 'fada', title: 'A Fada Açucarada', sub: 'Som de caixinha de música · com teclas pretas', beat: 470, notes: 'g. e. g f# d# e d. d. d c#. c#. c# c. c. c B. e. c. e. B~ G. E. G F# c B g. g. g f#. f#. f# e. e. e d#. f#. e. f#. d#~ g. e. g f# d# e d. d. d c#. c#. c# c. c. c B. e. c. e. B~ e. c#. e d#- d. B. d c#- c. A. c B- B e--' },
+  { cat: 'quebranozes', id: 'marcha', title: 'Marcha dos Soldadinhos', sub: 'A fanfarra e a corridinha · com teclas pretas', beat: 290, notes: 'd- dt dt dt e- e- f#- d- e-- d- dt dt dt e- e- f#- d- e^ E. c+ d. c+ B. A+ G. F#+ D. B+ c. B+ A. G+ F#. E+ G. F#+ E. D#+ A. G+ F#. E+ B. c+ B. A+ G. d- f#- d- dt dt dt e- e- f#- d- e-- d- dt dt dt e- e- f#- d- e^ E. c+ d. c+ B. A+ G. F#+ A. d+ e. d+ c. B+ A. G+ B. e+ d. c+ e. f#+ e. d+ f#. g+ f#. e+ f#. d#- f#- d- dt dt dt e- e- f#- d- e-- d- dt dt dt e- e- f#- d- g--' },
+  { cat: 'quebranozes', id: 'trepak', title: 'Dança Russa', sub: 'Trepak, a mais animada · com teclas pretas', beat: 290, notes: 'g g. f#. g g e d c e d d. c#. d d B A G B. d. A A. d. G G. d. F# F#. d. A A. d. B B. d. G G. d. A G A. d. e. f#. g g. f#. g g e d c e d d. c#. d d B A G B. d. A A. d. G G. d. F# F#. d. A A. d. B B. d. A A. d. g e g-' },
   { cat: 'primeiras', id: 'pao', title: 'Pão quentinho', sub: '3 notas, duas vezes', notes: 'E D C- E D C- C. C. C. C. D. D. D. D. E D C- E D C- E D C- C. C. C. C. D. D. D. D. E D C-' },
   { cat: 'primeiras', id: 'carneirinho', title: 'O carneirinho da Maria', sub: '3 notas, depois com o Sol', notes: 'E D C D E E E- D D D- E E E- E D C D E E E E D D E D C-- E D C D E E E- D D D- E G G- E D C D E E E E D D E D C--' },
   { cat: 'primeiras', id: 'chuva', title: 'Chuva, chuvinha', sub: '3 notas, com pulos', notes: 'G- E- G G E- G G E A G G E- G G E E G G E- G- E- G G E-' },
@@ -927,7 +931,6 @@ const SONGS = [
   { cat: 'classicas', id: 'sinfonia40', title: 'Sinfonia nº 40', sub: 'Mozart · o começo, com duas teclas pretas', notes: 'D#. D. D D#. D. D D#. D. D A#- A#. A. G G. F. D# D#. D. C C- D#. D. D D#. D. D D#. D. D A#- A#. A. G G. F. D# D#. D. C C-' },
   { cat: 'classicas', id: 'turca', title: 'Marcha Turca', sub: 'Mozart · o começo, teclado maior', notes: 'B. A. G#. A. c- d. c. B. c. e- B. A. G#. A. c- d. c. B. c. e-' },
   { cat: 'classicas', id: 'cisnes', title: 'O Lago dos Cisnes', sub: 'Tchaikovsky · o tema, duas vezes', notes: 'B- E. F#. G. A. B+ G. B+ G. B+ E. G. E. C. G. E-- B- E. F#. G. A. B+ G. B+ G. B+ E. G. E. C. G. E--' },
-  { cat: 'classicas', id: 'flores', title: 'Valsa das Flores', sub: 'Tchaikovsky · O Quebra-Nozes, teclado maior', notes: 'G~ E G c~ c B c d~ A~ F A d~ d c# d e~' },
 
   { cat: 'natal', id: 'sino', title: 'Bate o sino', sub: 'Jingle Bells · só o refrão, 5 notas', notes: 'E E E- E E E- E G C D E-- F F F F F E E E E D D E D- G- E E E- E E E- E G C D E-- F F F F F E E E G G F D C--' },
   { cat: 'natal', id: 'sinofull', title: 'Bate o sino completo', sub: 'Jingle Bells · versos e refrão, com uma tecla preta', notes: 'C A G F C~ C. C. C A G F D-- D A# A G E-- c c A# G A-- C A G F C~ C. C. C A G F D-- D A# A G c c c c d c A# G F- c- A A A- A A A- A c F G A-- A# A# A# A# A# A A A. A. A G G A G- c- A A A- A A A- A c F G A-- A# A# A# A# A# A A A. A. c c A# G F--' },
@@ -938,6 +941,7 @@ const SONGS = [
 ];
 const CATS = [
   { id: 'maya', title: 'A música da Maya', c: 'var(--si)', lead: 'A valsa da caixinha de música, do vídeo de aniversário.' },
+  { id: 'quebranozes', title: 'O Quebra-Nozes', c: 'var(--la)', lead: 'As danças do balé de Tchaikovsky.' },
   { id: 'primeiras', title: 'Primeiras músicas', c: 'var(--do)', lead: 'Só teclas coloridas, da mais fácil para a mais longa.' },
   { id: 'classicas', title: 'Clássicas', c: 'var(--la)', lead: 'Beethoven, Mozart e Tchaikovsky em trechos curtos.' },
   { id: 'natal', title: 'Natal', c: 'var(--fa)', lead: 'Para tocar junto da árvore.' }
@@ -1051,7 +1055,7 @@ function viewSong(sg) {
     back: { href: '#musicas', label: 'Todas as músicas' }, heading: el('h1', {}, sg.title),
     say: sg.say || 'Olhe as cores descendo! Quando a cor chegar na tecla, toque.',
     tip: sg.tip || 'A música espera por ela, sem pressa. Ouvir mostra a música inteira; a tartaruga deixa mais devagar.' + (sg.rec ? ' Original toca a gravação do vídeo com as notas descendo.' : ''),
-    act: { t: 'roll', notes: sg.notes, left: sg.left, rec: sg.rec }, key: 'm-' + sg.id
+    act: { t: 'roll', notes: sg.notes, left: sg.left, rec: sg.rec, beat: sg.beat }, key: 'm-' + sg.id
   });
 }
 function viewGames() {
